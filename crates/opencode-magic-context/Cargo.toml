@@ -1,0 +1,11 @@
+[package]
+name = "opencode-magic-context"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+ureq = { version = "=3.6.0", default-features = false, features = ["json"] }
