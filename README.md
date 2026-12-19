@@ -22,6 +22,13 @@ Run `/change-agents-priority` in Chat. Choose an agent or profile, then choose w
 
 Keep `agents/priority.yaml` in OpenCode’s configuration directory. For a custom location, set `OPENCODE_CONFIG_DIR` in Yach’s launch environment.
 
+## Plugins in this repository
+
+| Plugin | What it does | Feature doc |
+|---|---|---|
+| [`opencode-priority-agents`](crates/opencode-priority-agents/) | Reorder agent and profile priorities from Chat. | — |
+| [`opencode-magic-context`](crates/opencode-magic-context/) | Shows a Magic Context sidebar and commands in OpenCode chats. | [docs/opencode-magic-context.md](docs/opencode-magic-context.md) |
+
 ## Writing a Plugin
 
 A plugin is an executable that exchanges JSON lines with Yach over stdio. Read the [plugin protocol](docs/plugin-protocol.md) for the messages, sidebar nodes, colors, commands and claims.
