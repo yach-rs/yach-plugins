@@ -1,0 +1,11 @@
+disallowed-macros = [
+    { path = "std::format", reason = "Move display-text formatting to application/labels; only narrow machine-identity and approved generated-protocol exceptions are permitted" },
+]
+
+disallowed-methods = [
+
+]
+
+disallowed-types = [
+
+]

@@ -1,0 +1,54 @@
+name: Publish
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish Linux (x86-64)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+
+    steps:
+      - id: build
+        name: Find successful Land build for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          artifact="binary-linux-x86_64-$GITHUB_SHA"
+          api="repos/$GITHUB_REPOSITORY/actions"
+          runs=$(gh api "$api/workflows/main.yaml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA" \
+            --jq '.workflow_runs[].id')
+          for run in $runs; do
+            names=$(gh api "$api/runs/$run/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+            if grep -Fxq "$artifact" <<< "$names"; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No successful Land artifact for $GITHUB_SHA. Wait for CI or rerun the original Land workflow." >&2
+          exit 1
+
+      - name: Download native binary
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.run }}
+          name: binary-linux-x86_64-${{ github.sha }}
+          path: dist
+
+      - name: Upload to release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum opencode-priority-agents-linux-x86_64.tar.gz > SHA256SUMS
+          gh release upload "$RELEASE_TAG" opencode-priority-agents-linux-x86_64.tar.gz SHA256SUMS --repo "$GITHUB_REPOSITORY"

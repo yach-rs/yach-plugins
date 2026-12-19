@@ -1,0 +1,67 @@
+name: Land
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test-rs:
+    name: Vet Merge
+    runs-on: ubuntu-latest
+
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - &linux-rust
+        name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rustflags: ""
+          components: clippy,rustfmt
+          cache: true
+          cache-workspace-crates: true
+          cache-on-failure: true
+          cache-shared-key: yach-plugins-linux-v1
+
+      - name: Format packages
+        run: make fmt
+
+      - name: Check packages
+        run: make check
+
+      - name: Lint packages
+        run: make lint
+
+      - name: Test packages
+        run: make test
+
+  build-linux-x86_64:
+    name: Build Linux (x86-64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - *checkout
+
+      - *linux-rust
+
+      - name: Build
+        run: |
+          make build
+          tar -czf opencode-priority-agents-linux-x86_64.tar.gz -C target/release opencode-priority-agents
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: binary-linux-x86_64-${{ github.sha }}
+          path: opencode-priority-agents-linux-x86_64.tar.gz
+          retention-days: 30
+          overwrite: true
+          if-no-files-found: error

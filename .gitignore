@@ -1,0 +1,94 @@
+# general
+.ignore
+.config/yach.local.toml
+.DS_store
+
+# vscode
+.vscode/
+
+# JetBrains
+.idea/
+
+# localized tmp dirs
+.tmp/
+.tmp
+
+# Rust
+.cargo/local.toml
+target
+target/
+**/*.rs.bk
+*.pdb
+notes.txt
+
+# Logs
+logs
+*.log*
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Runtime data
+pids
+*.pid
+*.seed
+*.pid.lock
+*.hprof
+
+# Test coverage
+lib-cov
+coverage
+*.lcov
+
+# Python
+.venv/
+.direnv/
+
+# Generic build outputs
+build/
+build
+build*.log
+
+# dotenv environment variables file
+.env.test
+.env.dev
+.env.local
+.env.development
+
+# Android build outputs
+pkg/poseidon/packaging/linux/android/app/src/main/jniLibs/
+pkg/poseidon/packaging/linux/android/.gradle/
+pkg/poseidon/packaging/linux/android/local.properties
+
+# Site build outputs
+.seite
+.seite-dist/
+dist
+
+# extraneous docs
+docs/*
+!docs/design/
+docs/design/*
+!docs/design/shipped/
+!docs/design/shipped/*
+docs/design/shipped/product
+!docs/engineering
+!docs/product
+!docs/marketing/
+docs/marketing/campaigns/
+docs/marketing/strategy/*
+!docs/marketing/strategy/*.md
+!docs/site
+!docs/pages
+
+# agent stuff
+.agents/skills/*
+!.agents/skills/context-management
+!.agents/skills/product-design
+!.agents/skills/qa-application
+.opencode/
+.opencode
+opencode.jsonc
+.claude/
+.cortexkit/
+.delta/
+.impeccable/
+.jj/
