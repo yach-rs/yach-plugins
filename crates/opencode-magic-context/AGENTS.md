@@ -18,7 +18,10 @@ Single-binary Yach plugin. Talks the plugin protocol over stdio and the private 
 - no plugin acting work is in flight for this native on this endpoint (`work` map for this endpoint).
 - there is no existing owner, or the existing owner is the same server.
 
-Every server that answers `owner: true` to the `session-owner` RPC becomes a candidate and shares a single notification sink across all chats on that native ID; the first candidate is never selected as owner automatically. Recognition requires `Fresh` evidence from a compatible, handshaken, current-epoch sink on that endpoint with no plugin acting work in flight on that endpoint for that native; `Fresh` evidence alone is not authoritative.
+Every server that answers `owner: true` to the `session-owner` RPC becomes a candidate and shares a single notification sink across all chats on that native ID. Once an owner-query cycle completes without transport/auth failures:
+- If exactly one candidate exists and its sink is handshaken and compatible, `Hub::reconcile_candidates` recognises it immediately (`Evidence::Unambiguous`).
+- If multiple candidates exist, `Hub::reconcile_candidates` reads `sidebar-snapshot` from each handshaken compatible candidate so the sidebar renders immediately from the shared `context.db`; if every candidate answers cleanly and **exactly one** reports live in-process `tailHygiene`, that server is recognised as the acting owner (`Evidence::Unambiguous`).
+- Otherwise acting commands stay gated until `Fresh` evidence arrives from a compatible, handshaken, current-epoch sink with no plugin acting work in flight on that endpoint for that native.
 
 Conflict occurs when independent `Fresh` evidence arrives from a different endpoint while an owner is already recognised; the current owner and the new server are both added to `conflict` and the recognizer waits until every conflicting participant has been removed (via `ServerLost` removal of every conflicting participant from the conflict set, or discard of the native state entirely) before recognising a new one. `Incompatible` or `HandshakeFailed` on the current owner produces `Decision::Lost`; loss can also arise from health failures, discovery removing the server, or definitive owner-query answers.
 

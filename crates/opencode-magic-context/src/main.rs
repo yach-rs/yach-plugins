@@ -1,36 +1,51 @@
-mod wire;
-mod events;
+mod commands;
 mod discovery;
-mod rpc;
-mod snapshot;
-mod sink;
-mod view;
+mod dispatch;
+mod events;
+#[cfg(test)]
+mod fake;
 mod notify_map;
+mod presenter;
 mod publish;
 mod recognition;
-mod dispatch;
-mod sidebar;
-mod commands;
+mod rpc;
+#[cfg(test)]
+mod scenarios;
 mod session;
-mod presenter;
-#[cfg(test)] mod fake;
-#[cfg(test)] mod scenarios;
+mod sidebar;
+mod sink;
+mod snapshot;
+mod view;
+mod wire;
 
-use std::{io::{self, BufRead, Read}, sync::mpsc, thread, time::Duration};
 use events::{Event, EventTx};
+use std::{
+    io::{self, BufRead, Read},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 fn read_host(mut reader: impl BufRead, tx: EventTx) {
     loop {
         let mut bytes = Vec::new();
-        let read = reader.by_ref().take((wire::MAX_LINE + 1) as u64).read_until(b'\n', &mut bytes);
+        let read = reader
+            .by_ref()
+            .take((wire::MAX_LINE + 1) as u64)
+            .read_until(b'\n', &mut bytes);
         let message = match read {
-            Ok(n) if n > 0 && n <= wire::MAX_LINE && bytes.last() == Some(&b'\n') => {
-                std::str::from_utf8(&bytes).ok().and_then(|line| wire::parse_line(line).ok())
-            }
+            Ok(n) if n > 0 && n <= wire::MAX_LINE && bytes.last() == Some(&b'\n') => std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(|line| wire::parse_line(line).ok()),
             _ => None,
         };
-        let Some(message) = message else { let _ = tx.send(Event::HostClosed); break; };
-        if tx.send(Event::Host(message)).is_err() { break; }
+        let Some(message) = message else {
+            let _ = tx.send(Event::HostClosed);
+            break;
+        };
+        if tx.send(Event::Host(message)).is_err() {
+            break;
+        }
     }
 }
 
@@ -56,7 +71,11 @@ mod input_tests {
 
     #[test]
     fn invalid_truncated_and_oversized_lines_close_input() {
-        let cases = [b"not json\n".to_vec(), br#"{"type":"initialize","protocol":1}"#.to_vec(), vec![b' '; wire::MAX_LINE + 1]];
+        let cases = [
+            b"not json\n".to_vec(),
+            br#"{"type":"initialize","protocol":1}"#.to_vec(),
+            vec![b' '; wire::MAX_LINE + 1],
+        ];
         for bytes in cases {
             let (tx, rx) = mpsc::channel();
             read_host(io::Cursor::new(bytes), tx);
@@ -69,7 +88,10 @@ mod input_tests {
     fn valid_line_then_eof() {
         let (tx, rx) = mpsc::channel();
         read_host(io::Cursor::new(b"{\"type\":\"initialize\",\"protocol\":1}\n"), tx);
-        assert!(matches!(rx.recv().unwrap(), Event::Host(wire::Incoming::Initialize { protocol: 1 })));
+        assert!(matches!(
+            rx.recv().unwrap(),
+            Event::Host(wire::Incoming::Initialize { protocol: 1 })
+        ));
         assert!(matches!(rx.recv().unwrap(), Event::HostClosed));
     }
 }

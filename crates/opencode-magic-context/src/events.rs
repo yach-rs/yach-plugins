@@ -1,54 +1,131 @@
 //! Shared events and the single stdout-writing loop.
-use std::{io::{self, Write}, sync::mpsc::Sender, thread, time::Duration};
-use crate::{discovery::ServerRecord, rpc::{OwnerAnswer, RpcOutcome}, wire::{self, Incoming}};
+use crate::{
+    discovery::ServerRecord,
+    rpc::{OwnerAnswer, RpcOutcome},
+    wire::{self, Incoming},
+};
+use std::{
+    io::{self, Write},
+    sync::mpsc::Sender,
+    thread,
+    time::Duration,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ServerId { pub instance: String, pub pid: u32, pub port: u16 }
+pub struct ServerId {
+    pub instance: String,
+    pub pid: u32,
+    pub port: u16,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct StreamId { pub server: ServerId, pub native: String, pub epoch: u64 }
+pub struct StreamId {
+    pub server: ServerId,
+    pub native: String,
+    pub epoch: u64,
+}
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Notification { pub id: u64, pub session: Option<String>, pub kind: String, pub payload: serde_json::Value }
+pub struct Notification {
+    pub id: u64,
+    pub session: Option<String>,
+    pub kind: String,
+    pub payload: serde_json::Value,
+}
 
 pub enum ServiceEvent {
-    Handshaken { stream: StreamId },
-    Incompatible { stream: StreamId },
-    Notification { stream: StreamId, notification: Notification, fresh: bool },
-    SocketDown { stream: StreamId },
-    HandshakeFailed { stream: StreamId },
+    Handshaken {
+        stream: StreamId,
+    },
+    Incompatible {
+        stream: StreamId,
+    },
+    Notification {
+        stream: StreamId,
+        notification: Notification,
+        fresh: bool,
+    },
+    SocketDown {
+        stream: StreamId,
+    },
+    HandshakeFailed {
+        stream: StreamId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JobMeta { pub job: u64 }
-pub enum JobResult { Rpc(RpcOutcome), Owner(OwnerAnswer), Discovery(Vec<ServerRecord>) }
-pub struct Completion { pub meta: JobMeta, pub result: JobResult }
-pub enum Event { Host(Incoming), HostClosed, DiscoveryTick, RefreshTick, Service(ServiceEvent), Completed(Completion) }
+pub struct JobMeta {
+    pub job: u64,
+}
+pub enum JobResult {
+    Rpc(RpcOutcome),
+    Owner(OwnerAnswer),
+    Discovery(Vec<ServerRecord>),
+}
+pub struct Completion {
+    pub meta: JobMeta,
+    pub result: JobResult,
+}
+pub enum Event {
+    Host(Incoming),
+    HostClosed,
+    DiscoveryTick,
+    RefreshTick,
+    Service(ServiceEvent),
+    Completed(Completion),
+}
 pub type EventTx = Sender<Event>;
-pub enum Flow { Continue, Stop }
-pub trait Handler { fn handle(&mut self, event: Event, out: &mut dyn Write) -> io::Result<Flow>; }
+pub enum Flow {
+    Continue,
+    Stop,
+}
+pub trait Handler {
+    fn handle(&mut self, event: Event, out: &mut dyn Write) -> io::Result<Flow>;
+}
 
 pub fn spawn_ticks(tx: EventTx, discovery: Duration, refresh: Duration) {
     for (interval, discovery_tick) in [(discovery, true), (refresh, false)] {
         let tx = tx.clone();
-        thread::spawn(move || loop {
-            thread::sleep(interval);
-            let event = if discovery_tick { Event::DiscoveryTick } else { Event::RefreshTick };
-            if tx.send(event).is_err() { break; }
+        thread::spawn(move || {
+            loop {
+                thread::sleep(interval);
+                let event = if discovery_tick {
+                    Event::DiscoveryTick
+                } else {
+                    Event::RefreshTick
+                };
+                if tx.send(event).is_err() {
+                    break;
+                }
+            }
         });
     }
 }
 
 pub fn spawn_job(tx: EventTx, meta: JobMeta, work: impl FnOnce() -> JobResult + Send + 'static) {
-    thread::spawn(move || { let result = work(); let _ = tx.send(Event::Completed(Completion { meta, result })); });
+    thread::spawn(move || {
+        let result = work();
+        let _ = tx.send(Event::Completed(Completion { meta, result }));
+    });
 }
 
-pub fn run_events<H: Handler>(handler: &mut H, out: &mut impl Write, events: impl IntoIterator<Item = Event>) -> io::Result<()> {
+pub fn run_events<H: Handler>(
+    handler: &mut H,
+    out: &mut impl Write,
+    events: impl IntoIterator<Item = Event>,
+) -> io::Result<()> {
     out.write_all(wire::ready("opencode.magic-context", "Magic Context", &["opencode".into()]).as_bytes())?;
     out.flush()?;
     for event in events {
-        if matches!(event, Event::HostClosed | Event::Host(Incoming::Initialize { protocol: 0 | 2.. })) { break; }
-        if matches!(handler.handle(event, out)?, Flow::Stop) { break; }
+        if matches!(
+            event,
+            Event::HostClosed | Event::Host(Incoming::Initialize { protocol: 0 | 2.. })
+        ) {
+            break;
+        }
+        if matches!(handler.handle(event, out)?, Flow::Stop) {
+            break;
+        }
     }
     Ok(())
 }
@@ -58,7 +135,10 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
 
-    struct TestHandler { count: usize, stop: bool }
+    struct TestHandler {
+        count: usize,
+        stop: bool,
+    }
     impl Handler for TestHandler {
         fn handle(&mut self, _: Event, out: &mut dyn Write) -> io::Result<Flow> {
             self.count += 1;
@@ -91,8 +171,12 @@ mod tests {
     fn write_failure_stops() {
         struct Broken;
         impl Write for Broken {
-            fn write(&mut self, _: &[u8]) -> io::Result<usize> { Err(io::ErrorKind::BrokenPipe.into()) }
-            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
         }
         let mut handler = TestHandler { count: 0, stop: false };
         assert!(run_events(&mut handler, &mut Broken, [Event::DiscoveryTick]).is_err());
@@ -103,7 +187,9 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let meta = JobMeta { job: 1 };
         spawn_job(tx, meta.clone(), || JobResult::Owner(OwnerAnswer::Owner(true)));
-        let Event::Completed(completion) = rx.recv().unwrap() else { panic!("expected completion") };
+        let Event::Completed(completion) = rx.recv().unwrap() else {
+            panic!("expected completion")
+        };
         assert_eq!(completion.meta, meta);
         assert!(matches!(completion.result, JobResult::Owner(OwnerAnswer::Owner(true))));
         assert!(rx.recv().is_err());

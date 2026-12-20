@@ -8,6 +8,7 @@ pub enum Evidence {
     HandshakeFailed(ServerId),
     Handshaken(ServerId),
     Incompatible(ServerId),
+    Unambiguous(ServerId),
     Fresh { server: ServerId, recomp_dialog: bool },
     WorkStarted(ServerId),
     WorkFinished(ServerId),
@@ -15,7 +16,12 @@ pub enum Evidence {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Decision { NoChange, Recognised(ServerId), Dropped, Lost }
+pub enum Decision {
+    NoChange,
+    Recognised(ServerId),
+    Dropped,
+    Lost,
+}
 
 #[derive(Default)]
 pub struct Recognizer {
@@ -27,10 +33,21 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
-    pub fn new() -> Self { Self::default() }
-    pub fn owner(&self) -> Option<&ServerId> { self.owner.as_ref() }
-    pub fn is_conflicted(&self) -> bool { !self.conflict.is_empty() }
-    pub fn is_incompatible(&self, server: &ServerId) -> bool { self.incompatible.contains(server) }
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn owner(&self) -> Option<&ServerId> {
+        self.owner.as_ref()
+    }
+    pub fn is_conflicted(&self) -> bool {
+        !self.conflict.is_empty()
+    }
+    pub fn is_incompatible(&self, server: &ServerId) -> bool {
+        self.incompatible.contains(server)
+    }
+    pub fn is_handshaken(&self, server: &ServerId) -> bool {
+        self.handshaken.contains(server)
+    }
 
     pub fn observe(&mut self, evidence: Evidence) -> Decision {
         match evidence {
@@ -63,16 +80,37 @@ impl Recognizer {
                     return Decision::Lost;
                 }
             }
-            Evidence::WorkStarted(server) => { *self.work.entry(server).or_default() += 1; }
+            Evidence::WorkStarted(server) => {
+                *self.work.entry(server).or_default() += 1;
+            }
             Evidence::WorkFinished(server) => {
                 if let Some(count) = self.work.get_mut(&server) {
                     *count -= 1;
-                    if *count == 0 { self.work.remove(&server); }
+                    if *count == 0 {
+                        self.work.remove(&server);
+                    }
                 }
             }
-            Evidence::Fresh { server, recomp_dialog: _ } => {
-                if !self.handshaken.contains(&server) || self.incompatible.contains(&server)
-                    || self.work.contains_key(&server) { return Decision::NoChange; }
+            Evidence::Unambiguous(server) => {
+                if self.owner.is_none()
+                    && !self.is_conflicted()
+                    && self.handshaken.contains(&server)
+                    && !self.incompatible.contains(&server)
+                {
+                    self.owner = Some(server.clone());
+                    return Decision::Recognised(server);
+                }
+            }
+            Evidence::Fresh {
+                server,
+                recomp_dialog: _,
+            } => {
+                if !self.handshaken.contains(&server)
+                    || self.incompatible.contains(&server)
+                    || self.work.contains_key(&server)
+                {
+                    return Decision::NoChange;
+                }
                 if self.is_conflicted() {
                     self.conflict.insert(server);
                 } else if let Some(owner) = self.owner.as_ref() {
@@ -96,9 +134,18 @@ impl Recognizer {
 mod tests {
     use super::*;
 
-    fn server(pid: u32) -> ServerId { ServerId { instance: pid.to_string(), pid, port: 1 } }
+    fn server(pid: u32) -> ServerId {
+        ServerId {
+            instance: pid.to_string(),
+            pid,
+            port: 1,
+        }
+    }
     fn fresh(server: &ServerId) -> Evidence {
-        Evidence::Fresh { server: server.clone(), recomp_dialog: false }
+        Evidence::Fresh {
+            server: server.clone(),
+            recomp_dialog: false,
+        }
     }
 
     #[test]
@@ -133,7 +180,9 @@ mod tests {
     fn conflict_requires_all_participants_lost() {
         let mut r = Recognizer::new();
         let (a, b, c) = (server(1), server(2), server(3));
-        for s in [&a, &b, &c] { r.observe(Evidence::Handshaken(s.clone())); }
+        for s in [&a, &b, &c] {
+            r.observe(Evidence::Handshaken(s.clone()));
+        }
         r.observe(fresh(&a));
         assert_eq!(r.observe(fresh(&b)), Decision::Dropped);
         assert!(r.is_conflicted());
@@ -167,13 +216,33 @@ mod tests {
         let mut r = Recognizer::new();
         let s = server(1);
         r.observe(Evidence::Handshaken(s.clone()));
-        r.observe(Evidence::Fresh { server: s.clone(), recomp_dialog: true });
+        r.observe(Evidence::Fresh {
+            server: s.clone(),
+            recomp_dialog: true,
+        });
         assert_eq!(r.observe(Evidence::HandshakeFailed(s.clone())), Decision::Lost);
         assert!(!r.is_conflicted());
         assert_eq!(r.observe(fresh(&s)), Decision::NoChange);
         r.observe(Evidence::Handshaken(s.clone()));
         assert_eq!(r.observe(fresh(&s)), Decision::Recognised(s.clone()));
         assert_eq!(r.observe(Evidence::ServerLost(s)), Decision::Lost);
+        assert_eq!(r.owner(), None);
+    }
+
+    #[test]
+    fn unambiguous_candidate_recognises_and_still_drops_on_conflicting_fresh() {
+        let mut r = Recognizer::new();
+        let (a, b) = (server(1), server(2));
+        assert_eq!(r.observe(Evidence::Unambiguous(a.clone())), Decision::NoChange);
+        r.observe(Evidence::Handshaken(a.clone()));
+        r.observe(Evidence::Handshaken(b.clone()));
+        assert_eq!(
+            r.observe(Evidence::Unambiguous(a.clone())),
+            Decision::Recognised(a.clone())
+        );
+        assert_eq!(r.observe(Evidence::Unambiguous(b.clone())), Decision::NoChange);
+        assert_eq!(r.observe(fresh(&b)), Decision::Dropped);
+        assert!(r.is_conflicted());
         assert_eq!(r.owner(), None);
     }
 }
